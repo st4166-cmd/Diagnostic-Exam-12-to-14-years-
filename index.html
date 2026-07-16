@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Beam Up | English Diagnostic Assessment</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(226, 232, 240, 0.8);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.01);
+        }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        .pulse-recording {
+            animation: pulse-red 1.5s infinite;
+        }
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center p-4 sm:p-8">
+
+    <!-- App Container -->
+    <main id="app-container" class="w-full max-w-4xl glass-panel rounded-2xl overflow-hidden flex flex-col transition-all duration-500 min-h-[80vh]">
+        
+        <!-- Header -->
+        <header class="bg-slate-900 text-white p-6 flex justify-between items-center">
+            <div>
+                <h1 class="text-2xl font-bold tracking-tight">BEAM UP</h1>
+                <p class="text-slate-400 text-sm mt-1">Diagnostic Assessment • Middle School</p>
+            </div>
+            <div id="progress-container" class="hidden text-right">
+                <span id="category-badge" class="bg-blue-600 text-white text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider"></span>
+            </div>
+        </header>
+
+        <!-- Content Area -->
+        <div id="content-area" class="p-6 sm:p-10 flex-grow relative overflow-y-auto custom-scrollbar">
+            <!-- View gets injected here -->
+        </div>
+
+        <!-- Footer / Navigation -->
+        <footer id="nav-footer" class="bg-slate-50 border-t border-slate-200 p-6 flex justify-between items-center hidden">
+            <button id="btn-prev" class="px-6 py-2 rounded-lg text-slate-600 font-medium hover:bg-slate-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">Previous</button>
+            <button id="btn-next" class="px-8 py-2 bg-blue-600 text-white rounded-lg font-medium shadow-md hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">Next Section</button>
+        </footer>
+
+    </main>
+
+    <script>
+        const state = {
+            studentName: '',
+            studentAge: '',
+            currentView: 'welcome', // welcome, exam, results
+            currentCategoryIndex: 0,
+            answers: {}, // Stores user answers
+            audioPlays: {}, // Tracks how many times TTS was played { qId: count }
+            recordings: {} // Stores ObjectURLs of audio recordings
+        };
+
+        const rubric = [
+            { max: 12, level: "Libro 1 (A1)", justification: "El alumno se encuentra en un estado inicial de la competencia comunicativa. Logra comprender rutinas básicas, el verbo to be y vocabulario de su entorno inmediato (familia, escuela). Requiere consolidar la estructura lógica de la oración simple antes de avanzar a abstracciones temporales." },
+            { max: 24, level: "Libro 2 (A2 - Rocket 2)", justification: "El estudiante demuestra dominio del presente y comienza a asimilar la cronología (transición entre pasado simple y continuo). Puede narrar eventos y describir cambios en su rutina (used to). Está listo para estructuras que requieran mayor secuenciación lógica." },
+            { max: 36, level: "Libro 3 (A2 - Rocket 3)", justification: "Hay evidencia de pensamiento formal emergente. El alumno proyecta ideas al futuro (Will/Going to) y formula hipótesis reales (Zero/1st Conditional). Comprende la conexión entre el pasado y el presente (Present Perfect). Su nivel cognitivo le permite dar consejos argumentados." },
+            { max: 48, level: "Libro 4 (B1)", justification: "Nivel intermedio consolidado. El preadolescente utiliza un lenguaje elaborado y jerarquizado (Cláusulas relativas, orden de adjetivos, intensificadores). Puede debatir temas abstractos como la amistad o el éxito profesional con fluidez y justificación analítica." },
+            { max: 60, level: "Libro 5 (B1+)", justification: "Nivel avanzado de abstracción. Logra disociar la realidad mediante hipótesis irreales (2nd/3rd Conditionals) y enfocarse en la acción sobre el sujeto (Voz Pasiva). Es capaz de reportar discursos de terceros y argumentar críticamente sobre problemas globales con total madurez lingüística." }
+        ];
+
+        const examData = [
+            {
+                id: 'listening',
+                title: 'CATEGORÍA A: LISTENING',
+                intro: '¡Hola! El mundo real está lleno de sonidos, conversaciones y mensajes rápidos. En esta sección pondrás a prueba tu capacidad para escuchar y entender lo que otros dicen en inglés, desde una charla casual hasta temas importantes.',
+                instructions: 'Listen to each audio and choose the correct answer to the question. You may listen to the audio a maximum of TWICE.',
+                questions: [
+                    { id: 1, type: 'audio-mcq', book: 1, script: "My brother is very tall and he has short curly hair. Every morning, he wakes up early to practice basketball because he loves sports.", text: "Based on the audio, how can we accurately describe the boy's appearance and daily routine?", options: [{v: 'a', t: "He is short and plays basketball in the evening."}, {v: 'b', t: "He is tall, has curly hair, and practices sports in the morning."}, {v: 'c', t: "He likes basketball but rarely practices."}], answer: 'b' },
+                    { id: 2, type: 'audio-mcq', book: 1, script: "Look at the sky! It's very dark and windy. I think we need an umbrella before we walk to the technology store.", text: "What is the current weather like, and where are they going?", options: [{v: 'a', t: "It is sunny; they are going to the park."}, {v: 'b', t: "It is rainy and windy; they are going to buy food."}, {v: 'c', t: "It is dark and windy; they are heading to a technology store."}], answer: 'c' },
+                    { id: 3, type: 'audio-mcq', book: 2, script: "When I was ten, I used to play video games all day. But yesterday, while I was doing my homework, my computer broke down.", text: "How does the speaker describe a change in their habits and a recent past event?", options: [{v: 'a', t: "They still play video games all day and bought a new computer."}, {v: 'b', t: "They used to play a lot, but yesterday their computer broke while they were studying."}, {v: 'c', t: "They were playing video games when their computer broke."}], answer: 'b' },
+                    { id: 4, type: 'audio-mcq', book: 2, script: "The new mall has too many stores, but very few discounts. I wanted to buy a smartphone, but it was too expensive.", text: "What does the speaker express about their shopping experience?", options: [{v: 'a', t: "There are few stores and a lot of discounts."}, {v: 'b', t: "The smartphone was cheap due to discounts."}, {v: 'c', t: "The mall lacks good discounts and the technology was expensive."}], answer: 'c' },
+                    { id: 5, type: 'audio-mcq', book: 3, script: "If it rains tomorrow, we won't go to the tourist attraction. We will probably stay at the hotel and watch movies instead.", text: "What future plans are being made, and what condition do they depend on?", options: [{v: 'a', t: "They will definitely go to the tourist attraction regardless of the weather."}, {v: 'b', t: "They plan to watch movies only if the weather is sunny."}, {v: 'c', t: "Their visit to the tourist attraction depends on the weather not raining."}], answer: 'c' },
+                    { id: 6, type: 'audio-mcq', book: 3, script: "I have visited London three times, but I haven't tried the traditional food yet. You should definitely go there!", text: "What experience does the speaker mention, and what advice do they give?", options: [{v: 'a', t: "They haven't visited London, but advise the listener to eat traditional food."}, {v: 'b', t: "They have been to London multiple times and advise the listener to visit."}, {v: 'c', t: "They didn't like London's food and advise against going."}], answer: 'b' },
+                    { id: 7, type: 'audio-mcq', book: 4, script: "My best friend, who always supports me, is an incredibly talented engineer. We share a friendship that is stronger than any other.", text: "How does the speaker describe their friendship and their friend's career?", options: [{v: 'a', t: "The speaker is an engineer looking for stronger friendships."}, {v: 'b', t: "The friend is an engineer, and they share a deeply supportive friendship."}, {v: 'c', t: "The friendship is relatively new because the friend is busy working."}], answer: 'b' },
+                    { id: 8, type: 'audio-mcq', book: 4, script: "The environmental project was extremely difficult to organize, but it was absolutely necessary to protect the local landscapes.", text: "What opinion does the speaker express about the environmental project using intensifiers?", options: [{v: 'a', t: "It was somewhat difficult but not very important."}, {v: 'b', t: "It was extremely hard to do but absolutely essential for the environment."}, {v: 'c', t: "The local landscapes were difficult to find."}], answer: 'b' },
+                    { id: 9, type: 'audio-mcq', book: 5, script: "By the time the global summit started, the new environmental policies had already been rejected by several nations.", text: "What sequence of events occurred regarding the global issues discussed?", options: [{v: 'a', t: "The policies were rejected after the summit started."}, {v: 'b', t: "The summit started, and then the policies were accepted."}, {v: 'c', t: "The rejection of the policies happened before the summit began."}], answer: 'c' },
+                    { id: 10, type: 'audio-mcq', book: 5, script: "If we had known about the rumors earlier, the situation would have been handled completely differently by the committee.", text: "What does the speaker speculate about using the third conditional and passive voice?", options: [{v: 'a', t: "They handled the rumors well because they knew about them."}, {v: 'b', t: "The situation was handled differently because they spread rumors."}, {v: 'c', t: "Knowing the rumors sooner would have changed how the situation was managed."}], answer: 'c' }
+                ]
+            },
+            {
+                id: 'grammar',
+                title: 'CATEGORÍA B: GRAMMAR',
+                intro: 'El inglés es como un rompecabezas arquitectónico. Conocer las reglas te permite construir oraciones complejas y expresar exactamente lo que piensas sin malentendidos.',
+                instructions: 'Read each sentence carefully. Select the option that completes or structures the statement correctly, logically, and formally, paying attention to verb tense, connectors, and word order.',
+                questions: [
+                    { id: 11, type: 'mcq', book: 1, text: "My parents __________ at the hospital; they are teachers, so they __________ at a high school every day.", options: [{v:'a', t:"aren't working / works"}, {v:'b', t:"don't work / work"}, {v:'c', t:"isn't working / working"}], answer: 'b' },
+                    { id: 12, type: 'mcq', book: 1, text: "Look! The dog __________ in the garden right now. I think __________ hungry.", options: [{v:'a', t:"is running / it is"}, {v:'b', t:"runs / there is"}, {v:'c', t:"running / is"}], answer: 'a' },
+                    { id: 13, type: 'mcq', book: 1, text: "__________ many technological devices in the classroom, but my laptop __________ the best.", options: [{v:'a', t:"There is / are"}, {v:'b', t:"They are / is"}, {v:'c', t:"There are / is"}], answer: 'c' },
+                    { id: 14, type: 'mcq', book: 2, text: "While I __________ to music on my new smartphone, my sister __________ to study for her exam.", options: [{v:'a', t:"listened / was trying"}, {v:'b', t:"was listening / was trying"}, {v:'c', t:"used to listen / tried"}], answer: 'b' },
+                    { id: 15, type: 'mcq', book: 2, text: "I __________ hate eating vegetables when I was a child, but now I eat them because I want to be healthy.", options: [{v:'a', t:"was used to"}, {v:'b', t:"used to"}, {v:'c', t:"am using to"}], answer: 'b' },
+                    { id: 16, type: 'mcq', book: 2, text: "There isn't __________ water left in the bottle, so we need to buy __________ juice for the trip.", options: [{v:'a', t:"much / some"}, {v:'b', t:"many / any"}, {v:'c', t:"a few / much"}], answer: 'a' },
+                    { id: 17, type: 'mcq', book: 3, text: "I think autonomous cars __________ the most common type of transportation in 2050, but we __________ wait and see.", options: [{v:'a', t:"are going to be / should"}, {v:'b', t:"will be / have to"}, {v:'c', t:"are being / can"}], answer: 'b' },
+                    { id: 18, type: 'mcq', book: 3, text: "If you __________ a headache during the tour, you __________ take some medicine immediately.", options: [{v:'a', t:"will have / should"}, {v:'b', t:"have / must"}, {v:'c', t:"are having / will"}], answer: 'b' },
+                    { id: 19, type: 'mcq', book: 3, text: "We __________ that movie yet, but my friends say it is __________ than the book.", options: [{v:'a', t:"haven't seen / better"}, {v:'b', t:"didn't see / more good"}, {v:'c', t:"haven't saw / best"}], answer: 'a' },
+                    { id: 20, type: 'mcq', book: 4, text: "The scientist, __________ discovered the new animal species, works in a __________ modern laboratory.", options: [{v:'a', t:"which / beautiful big"}, {v:'b', t:"who / highly"}, {v:'c', t:"who / big beautiful"}], answer: 'b' },
+                    { id: 21, type: 'mcq', book: 4, text: "You haven't finished the assignment about space exploration yet, __________?", options: [{v:'a', t:"did you"}, {v:'b', t:"have you"}, {v:'c', t:"haven't you"}], answer: 'b' },
+                    { id: 22, type: 'mcq', book: 4, text: "She spoke __________ during the debate, and she presented her arguments much __________ than her opponent.", options: [{v:'a', t:"confident / more clearly"}, {v:'b', t:"confidently / more clearly"}, {v:'c', t:"confident / clearer"}], answer: 'b' },
+                    { id: 23, type: 'mcq', book: 5, text: "He mentioned that he __________ the book about global issues before the teacher __________ it.", options: [{v:'a', t:"read / assigns"}, {v:'b', t:"had read / assigned"}, {v:'c', t:"has read / had assigned"}], answer: 'b' },
+                    { id: 24, type: 'mcq', book: 5, text: "If the government __________ more in education, the economic crisis __________ avoided.", options: [{v:'a', t:"invested / would be"}, {v:'b', t:"had invested / would have been"}, {v:'c', t:"has invested / will be"}], answer: 'b' },
+                    { id: 25, type: 'mcq', book: 5, text: "The new environmental law __________ by the president next week, despite the rumors.", options: [{v:'a', t:"will be signed"}, {v:'b', t:"will sign"}, {v:'c', t:"is going to sign"}], answer: 'a' }
+                ]
+            },
+            {
+                id: 'reading',
+                title: 'CATEGORÍA C: READING',
+                intro: 'Reading is not just about translating words; it is about deciphering the author’s hidden message, understanding their intentions, and connecting ideas.',
+                instructions: 'Read the following continuous passages. When you are finished, choose the answer that demonstrates your deep understanding, ability to make inferences, and analysis of the text.',
+                groups: [
+                    {
+                        text: "My name is Clara. I live in Canada with my family. The weather here is usually cold and snowy in winter. My mother is a doctor, and my father is a chef at a famous restaurant. I love technology, so my favorite classroom is the computer lab. I am currently learning how to code.",
+                        book: 1,
+                        questions: [
+                            { id: 26, type: 'mcq', text: "What is the main purpose of this text?", options: [{v:'a', t:"To explain how to code."}, {v:'b', t:"To give personal information about Clara's life, family, and interests."}, {v:'c', t:"To describe the weather in Canada."}], answer: 'b' },
+                            { id: 27, type: 'mcq', text: "Based on the text, what can we infer about Clara's daily routine?", options: [{v:'a', t:"She cooks at a famous restaurant."}, {v:'b', t:"She works as a doctor in winter."}, {v:'c', t:"She spends time in the computer lab at school."}], answer: 'c' },
+                            { id: 28, type: 'mcq', text: "Which grammar structure is mainly used to describe Clara's family?", options: [{v:'a', t:"Present continuous."}, {v:'b', t:"Verb be and present simple."}, {v:'c', t:"Comparatives."}], answer: 'b' }
+                        ]
+                    },
+                    {
+                        text: "Ten years ago, people didn't use to shop online as much as they do now. Last year, while I was traveling in Japan, I realized how much technology has changed our routines. Instead of visiting physical stores, everyone was using their smartphones to order food and buy house appliances. It was amazing!",
+                        book: 2,
+                        questions: [
+                            { id: 29, type: 'mcq', text: "What contrast is the author making in the text?", options: [{v:'a', t:"Between Japanese food and online food."}, {v:'b', t:"Between past shopping habits and modern technological routines."}, {v:'c', t:"Between traveling and staying at home."}], answer: 'b' },
+                            { id: 30, type: 'mcq', text: "What was happening while the author was in Japan?", options: [{v:'a', t:"People were buying house appliances using smartphones."}, {v:'b', t:"The author broke their smartphone."}, {v:'c', t:"People stopped using technology."}], answer: 'a' },
+                            { id: 31, type: 'mcq', text: "The word 'routines' in the text refers to:", options: [{v:'a', t:"Things people do regularly in their daily lives."}, {v:'b', t:"Types of technology."}, {v:'c', t:"House appliances."}], answer: 'a' }
+                        ]
+                    },
+                    {
+                        text: "If you want to be a tourist in Paris, you should plan your trip carefully. Many people say that walking by the river is the best experience. I have visited the Louvre Museum twice, and I can assure you that it is more interesting than watching a movie about it. Next year, I am going to explore the hidden cafes.",
+                        book: 3,
+                        questions: [
+                            { id: 32, type: 'mcq', text: "What advice does the author give to future tourists?", options: [{v:'a', t:"They must watch a movie about Paris."}, {v:'b', t:"They should plan carefully and walk by the river."}, {v:'c', t:"They shouldn't visit the Louvre."}], answer: 'b' },
+                            { id: 33, type: 'mcq', text: "How does the author compare the Louvre Museum to a movie?", options: [{v:'a', t:"The museum is less interesting than the movie."}, {v:'b', t:"The movie is better."}, {v:'c', t:"The museum is more interesting."}], answer: 'c' },
+                            { id: 34, type: 'mcq', text: "What grammatical structure indicates the author's future plans?", options: [{v:'a', t:"I have visited..."}, {v:'b', t:"I am going to explore..."}, {v:'c', t:"You should plan..."}], answer: 'b' }
+                        ]
+                    },
+                    {
+                        text: "Friendships can sometimes be challenging, especially when choosing a career path. My friend Mark, who is incredibly intelligent, decided to study astronomy. He works much harder than anyone I know. Even though we are interested in different landscapes and fields, our bond remains strong because we constantly support each other.",
+                        book: 4,
+                        questions: [
+                            { id: 35, type: 'mcq', text: "What is the main theme of the paragraph?", options: [{v:'a', t:"The difficulty of studying astronomy."}, {v:'b', t:"How friendships can survive despite different career interests."}, {v:'c', t:"The different landscapes of the world."}], answer: 'b' },
+                            { id: 36, type: 'mcq', text: "Why is the clause 'who is incredibly intelligent' used?", options: [{v:'a', t:"To restrict the meaning of the word 'friend'."}, {v:'b', t:"To add extra, descriptive information about Mark using a relative clause."}, {v:'c', t:"To compare Mark with the author."}], answer: 'b' },
+                            { id: 37, type: 'mcq', text: "How does Mark's work ethic compare to others, according to the author?", options: [{v:'a', t:"He works less efficiently."}, {v:'b', t:"He works much harder."}, {v:'c', t:"He is as intelligent as others."}], answer: 'b' }
+                        ]
+                    },
+                    {
+                        text: "The global summit concluded yesterday. It was reported that if the delegates had listened to the scientific warnings earlier, the environmental damage would have been minimized. A new treaty has been signed by 50 nations in an attempt to stop the spread of false rumors regarding climate change.",
+                        book: 5,
+                        questions: [
+                            { id: 38, type: 'mcq', text: "What hypothetical situation is presented in the text?", options: [{v:'a', t:"The delegates didn't listen earlier, so the damage was not minimized."}, {v:'b', t:"The treaty will minimize the damage if they listen."}, {v:'c', t:"The delegates listened, so the damage was minimized."}], answer: 'a' },
+                            { id: 39, type: 'mcq', text: "Identify the use of the passive voice in the text.", options: [{v:'a', t:"The global summit concluded yesterday."}, {v:'b', t:"A new treaty has been signed by 50 nations."}, {v:'c', t:"To stop the spread of false rumors."}], answer: 'b' },
+                            { id: 40, type: 'mcq', text: "What is the primary purpose of the newly signed treaty?", options: [{v:'a', t:"To punish the delegates."}, {v:'b', t:"To spread rumors about climate change."}, {v:'c', t:"To combat false information regarding global issues."}], answer: 'c' }
+                        ]
+                    }
+                ]
+            },
+            {
+                id: 'writing',
+                title: 'CATEGORÍA D: WRITING',
+                intro: 'Escribir es el arte de estructurar tus pensamientos para convencer, informar o emocionar a quien te lee. Aquí no hay opciones múltiples; es tu turno de crear.',
+                instructions: 'Read the instructions for each question carefully. Write a brief, clear, and well-structured paragraph (3 to 5 lines per answer). Pay attention to your grammar, punctuation, and logical coherence. Do not write isolated sentences. WARNING: Copying the example text (even modifying a few words) will result in zero points.',
+                questions: [
+                    { id: 41, type: 'text', book: 1, text: "Describe your daily routine on a typical Saturday. Include the weather you prefer and the clothes you usually wear.", example: "On Saturdays, I wake up at 9:00 AM and have breakfast. I love sunny weather, so I usually wear a comfortable t-shirt, blue jeans, and sneakers to go to the park." },
+                    { id: 42, type: 'text', book: 1, text: "Compare your best friend's physical appearance and personality with yours. Use basic adjectives and the verb 'to be'.", example: "My best friend is tall and has curly hair, but I am short and have straight hair. She is very funny and outgoing, and I am a bit shy." },
+                    { id: 43, type: 'text', book: 2, text: "Write a short paragraph about a past vacation. Where did you go? What were you doing when something unexpected happened?", example: "Last summer, my family and I traveled to the beach. I was swimming in the ocean and looking at the fish when it suddenly started to rain very heavily." },
+                    { id: 44, type: 'text', book: 2, text: "Explain how your shopping habits have changed over time. Mention what you used to buy as a child compared to what you buy now (e.g., technology, hobbies).", example: "When I was eight years old, I used to buy action figures and comic books. Now, I prefer saving my money to buy technology, like headphones or video games." },
+                    { id: 45, type: 'text', book: 3, text: "Imagine a friend wants to improve their health. Write a paragraph giving them advice using modal verbs (should, must, can) and conditional sentences.", example: "If you want to feel better, you should sleep at least eight hours a day. You must not eat junk food all the time, and you can start by drinking more water." },
+                    { id: 46, type: 'text', book: 3, text: "Discuss your future plans. What are you going to do after finishing middle school, and what do you think the world will be like in 10 years?", example: "After middle school, I am going to study robotics because I love science. I think that in 10 years, electric flying cars will be normal in big cities." },
+                    { id: 47, type: 'text', book: 4, text: "Write a paragraph expressing your opinion about the importance of protecting animal habitats. Use relative clauses (who, which, that) to describe the animals or places.", example: "Forests, which are home to millions of species, must be protected immediately. The animals that live there are losing their food because of human activities." },
+                    { id: 48, type: 'text', book: 4, text: "Describe a challenging experience you had recently. Use adverbs of manner (e.g., quickly, carefully) and intensifiers (e.g., extremely, incredibly) to make your story more vivid.", example: "I participated in an incredibly difficult math competition last week. I worked extremely hard and answered the questions carefully, but the time passed too quickly." },
+                    { id: 49, type: 'text', book: 5, text: "Write a short response to a global issue (e.g., climate change or poverty). Use the third conditional to explain how the situation would have been different if humanity had acted 50 years ago.", example: "Deforestation is a huge global issue today. If governments had banned cutting down trees 50 years ago, many endangered species would not have disappeared." },
+                    { id: 50, type: 'text', book: 5, text: "Narrate a situation where a rumor spread in your school or community. Use reported speech to explain what people said and the passive voice to describe how it was resolved.", example: "Last month, someone said that the final exams had been canceled. My classmate told me that we didn't have to study. However, the rumor was quickly denied by the principal in an email." }
+                ]
+            },
+            {
+                id: 'speaking',
+                title: 'CATEGORÍA E: SPEAKING',
+                intro: 'Hablar en otro idioma requiere pensar rápido y adaptarse al entorno. Las situaciones de la vida real no vienen con guiones, ¡tú tienes que improvisar tus argumentos!',
+                instructions: 'Read the context or situational scenario (in brackets). This information will help you formulate a structured, free-form, and well-reasoned oral response to the main question. Click "Record" to answer. Speak fluently, supporting your ideas.',
+                questions: [
+                    { id: 51, type: 'record', book: 1, text: "Can you describe your bedroom and tell me where your favorite electronic devices are located?", context: "[Estímulo Situacional: Acabas de mudarte a una nueva casa y estás haciendo una videollamada con un amigo que quiere saber cómo acomodaste tus muebles y tus consolas o computadora]." },
+                    { id: 52, type: 'record', book: 1, text: "What is your favorite food, and why do you like it?", context: "[Estímulo Situacional: Estás en la cafetería escolar con un estudiante de intercambio que no conoce la comida local. Debes explicarle tus preferencias de forma clara y entusiasta]." },
+                    { id: 53, type: 'record', book: 2, text: "How do you think house appliances have changed our daily routines?", context: "[Estímulo Situacional: En tu clase de historia están debatiendo sobre cómo era la vida antes de las lavadoras o los microondas. Debes dar tu punto de vista sobre cómo nos facilitan la vida hoy]." },
+                    { id: 54, type: 'record', book: 2, text: "What were you doing the last time you lost your internet connection?", context: "[Estímulo Situacional: Tu proveedor de internet te llama para un reporte técnico y te pregunta qué estabas intentando hacer exactamente en el momento en que se cortó el servicio ayer por la tarde]." },
+                    { id: 55, type: 'record', book: 3, text: "What are the most interesting tourist attractions in your city?", context: "[Estímulo Situacional: Eres un guía turístico voluntario y tienes a un grupo de extranjeros frente a ti. Debes recomendarles lugares usando el presente perfecto para hablar de tus propias experiencias allí]." },
+                    { id: 56, type: 'record', book: 3, text: "What will happen if we don't recycle our garbage?", context: "[Estímulo Situacional: Estás participando en una campaña escolar de reciclaje y tienes que convencer a un compañero escéptico usando condicionales para mostrarle las consecuencias futuras]." },
+                    { id: 57, type: 'record', book: 4, text: "Why is a strong friendship important when choosing a career path?", context: "[Estímulo Situacional: En una entrevista para una revista juvenil, te preguntan sobre el estrés de elegir carrera y cómo el apoyo moral de los amigos influye positivamente en tus decisiones]." },
+                    { id: 58, type: 'record', book: 4, text: "Can you compare two different landscapes you have visited?", context: "[Estímulo Situacional: Durante una clase de geografía, el profesor te pide que expongas de manera improvisada las diferencias climáticas y visuales entre una playa y un bosque, utilizando comparativos complejos]." },
+                    { id: 59, type: 'record', book: 5, text: "How would society have reacted if the internet had not been invented?", context: "[Estímulo Situacional: Estás en un club de debate especulando sobre realidades alternativas. Debes argumentar de manera formal usando el tercer condicional para hablar de este impacto hipotético]." },
+                    { id: 60, type: 'record', book: 5, text: "How should global issues like fake news be handled by the media?", context: "[Estímulo Situacional: Participas en un foro estudiantil internacional. Tienes que emitir una opinión madura sobre el rol de las noticias y sugerir acciones utilizando la voz pasiva y modales de obligación]." }
+                ]
+            }
+        ];
+
+        const contentArea = document.getElementById('content-area');
+        const navFooter = document.getElementById('nav-footer');
+        const btnPrev = document.getElementById('btn-prev');
+        const btnNext = document.getElementById('btn-next');
+        const progressContainer = document.getElementById('progress-container');
+        const categoryBadge = document.getElementById('category-badge');
+
+        function renderWelcomeView() {
+            contentArea.innerHTML = `
+                <div class="flex flex-col items-center justify-center h-full text-center space-y-6">
+                    <div class="bg-blue-100 p-4 rounded-full mb-4">
+                        <svg class="w-12 h-12 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path></svg>
+                    </div>
+                    <h2 class="text-3xl font-bold text-slate-800">Welcome to your Diagnostic Exam</h2>
+                    <p class="text-slate-500 max-w-lg mx-auto">This assessment will help us place you in the correct level to ensure your cognitive and linguistic growth. Please answer honestly and do your best.</p>
+                    
+                    <div class="w-full max-w-md bg-white p-6 rounded-xl border border-slate-200 shadow-sm mt-8 text-left">
+                        <div class="mb-4">
+                            <label class="block text-sm font-semibold text-slate-700 mb-2">Full Name</label>
+                            <input type="text" id="student-name" class="w-full px-4 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all" placeholder="Enter your full name">
+                        </div>
+                        <div class="mb-6">
+                            <label class="block text-sm font-semibold text-slate-700 mb-2">Age</label>
+                            <select id="student-age" class="w-full px-4 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all bg-white">
+                                <option value="" disabled selected>Select your age</option>
+                                <option value="12">12 years old</option>
+                                <option value="13">13 years old</option>
+                                <option value="14">14 years old</option>
+                            </select>
+                        </div>
+                        <button id="start-exam-btn" class="w-full bg-slate-900 text-white font-semibold py-3 rounded-lg hover:bg-slate-800 transition-colors">Start Assessment</button>
+                    </div>
+                </div>
+            `;
+            
+            navFooter.classList.add('hidden');
+            progressContainer.classList.add('hidden');
+
+            document.getElementById('start-exam-btn').addEventListener('click', () => {
+                const name = document.getElementById('student-name').value.trim();
+                const age = document.getElementById('student-age').value;
+                if (!name || !age) {
+                    showInlineError('Please provide your name and age to continue.');
+                    return;
+                }
+                state.studentName = name;
+                state.studentAge = age;
+                state.currentView = 'exam';
+                renderExamCategory();
+            });
+        }
+
+        function showInlineError(msg) {
+            let err = document.getElementById('inline-err');
+            if(!err) {
+                err = document.createElement('p');
+                err.id = 'inline-err';
+                err.className = 'text-red-500 text-sm mt-2 text-center w-full';
+                document.querySelector('.max-w-md').appendChild(err);
+            }
+            err.innerText = msg;
+        }
+
+        function renderExamCategory() {
+            const cat = examData[state.currentCategoryIndex];
+            navFooter.classList.remove('hidden');
+            progressContainer.classList.remove('hidden');
+            categoryBadge.innerText = cat.title.split(':')[0]; // e.g. "CATEGORÍA A"
+
+            let html = `
+                <div class="mb-8">
+                    <h2 class="text-2xl font-bold text-slate-800 mb-2">${cat.title}</h2>
+                    <div class="bg-blue-50 border-l-4 border-blue-500 p-4 rounded-r-lg mb-4">
+                        <p class="text-blue-800 text-sm leading-relaxed">${cat.intro}</p>
+                    </div>
+                    <div class="bg-slate-100 p-4 rounded-lg">
+                        <p class="text-slate-700 text-sm font-medium"><strong>Instructions:</strong> ${cat.instructions}</p>
+                    </div>
+                </div>
+            `;
+
+            if (cat.id === 'speaking') {
+                html += `
+                <div class="mb-8 bg-purple-50 border-2 border-purple-300 rounded-xl p-4 flex items-center shadow-sm">
+                    <div class="text-4xl mr-4 animate-bounce">👆🎙️</div>
+                    <p class="text-purple-800 font-bold text-lg">Instrucción: Dejar presionado el botón de grabado durante tu speech.</p>
+                </div>
+                `;
+            }
+
+            html += `<div class="space-y-8 pb-10">`;
+
+            if (cat.id === 'reading') {
+                cat.groups.forEach((group, gIdx) => {
+                    html += `
+                        <div class="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
+                            <div class="prose max-w-none text-slate-600 text-sm leading-relaxed mb-6 p-4 bg-slate-50 rounded border-l-2 border-slate-300">
+                                "${group.text}"
+                            </div>
+                            <div class="space-y-6">
+                    `;
+                    group.questions.forEach(q => { html += renderQuestion(q); });
+                    html += `</div></div>`;
+                });
+            } else {
+                cat.questions.forEach((q, idx) => {
+                    html += `<div class="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">`;
+                    html += renderQuestion(q, idx + 1);
+                    html += `</div>`;
+                });
+            }
+
+            html += `</div>`;
+            contentArea.innerHTML = html;
+            
+            contentArea.scrollTop = 0;
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            
+            updateNavigation();
+            attachEventListeners(cat);
+        }
+
+        function renderQuestion(q, localIdx = null) {
+            let qHtml = `<div class="question-block" data-qid="${q.id}">`;
+            
+            // Header for question
+            qHtml += `<div class="flex items-start mb-4">
+                        <span class="bg-slate-800 text-white text-xs font-bold w-6 h-6 flex items-center justify-center rounded-full mr-3 shrink-0 mt-0.5">${q.id}</span>
+                        <h3 class="text-slate-800 font-medium leading-relaxed">${q.text}</h3>
+                      </div>`;
+
+            if (q.context) {
+                qHtml += `<div class="ml-9 mb-4 text-sm text-slate-500 italic bg-slate-50 p-3 rounded border border-slate-100">${q.context}</div>`;
+            }
+
+            const savedAnswer = state.answers[q.id] || '';
+
+            if (q.type === 'mcq' || q.type === 'audio-mcq') {
+                if (q.type === 'audio-mcq') {
+                    const playsLeft = 2 - (state.audioPlays[q.id] || 0);
+                    qHtml += `
+                        <div class="ml-9 mb-6 bg-slate-50 p-4 rounded-lg flex items-center justify-between border border-slate-200">
+                            <div class="flex items-center">
+                                <button class="audio-play-btn bg-blue-100 hover:bg-blue-200 text-blue-700 p-3 rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed" data-script="${btoa(q.script)}" data-qid="${q.id}" ${playsLeft <= 0 ? 'disabled' : ''}>
+                                    <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"></path></svg>
+                                </button>
+                                <span class="ml-4 text-sm font-medium text-slate-600">Audio Track ${q.id}</span>
+                            </div>
+                            <span class="text-xs font-bold ${playsLeft > 0 ? 'text-emerald-600' : 'text-red-500'} bg-white px-2 py-1 rounded shadow-sm play-counter-${q.id}">${playsLeft} plays left</span>
+                        </div>
+                    `;
+                }
+
+                qHtml += `<div class="ml-9 space-y-2">`;
+                q.options.forEach(opt => {
+                    const isChecked = savedAnswer === opt.v ? 'checked' : '';
+                    qHtml += `
+                        <label class="flex items-start p-3 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors ${isChecked ? 'bg-blue-50 border-blue-300' : ''}">
+                            <input type="radio" name="q_${q.id}" value="${opt.v}" class="mt-1 w-4 h-4 text-blue-600 bg-slate-100 border-slate-300 focus:ring-blue-500" ${isChecked} onchange="saveAnswer(${q.id}, '${opt.v}', this)">
+                            <span class="ml-3 text-sm text-slate-700">${opt.t}</span>
+                        </label>
+                    `;
+                });
+                qHtml += `</div>`;
+            } 
+            else if (q.type === 'text') {
+                qHtml += `
+                    <div class="ml-9 mb-3 bg-yellow-50 border-l-4 border-yellow-400 p-3 rounded-r text-sm text-yellow-800">
+                        <strong>Example:</strong> ${q.example}
+                    </div>
+                    <textarea class="ml-9 w-[calc(100%-2.25rem)] p-4 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm resize-none" rows="4" placeholder="Write your paragraph here..." oninput="saveAnswer(${q.id}, this.value)">${savedAnswer}</textarea>
+                `;
+            }
+            else if (q.type === 'record') {
+                const hasRecording = state.recordings[q.id];
+                qHtml += `
+                    <div class="ml-9 flex flex-col items-start gap-3">
+                        <button class="record-btn flex items-center bg-slate-800 text-white px-5 py-3 rounded-lg font-medium hover:bg-slate-700 transition-all shadow-sm" data-qid="${q.id}">
+                            <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"></path></svg>
+                            <span class="btn-text">Hold to Record Answer</span>
+                        </button>
+                        <div class="audio-playback-container ${hasRecording ? '' : 'hidden'}" id="playback-${q.id}">
+                            <audio controls src="${hasRecording || ''}" class="h-10 w-64 outline-none"></audio>
+                            <span class="text-xs text-emerald-600 font-medium ml-2">✓ Recorded</span>
+                        </div>
+                    </div>
+                `;
+            }
+
+            qHtml += `</div>`;
+            return qHtml;
+        }
+
+        function attachEventListeners(cat) {
+            // Audio TTS Logic
+            document.querySelectorAll('.audio-play-btn').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    if(this.disabled) return;
+                    const qId = this.getAttribute('data-qid');
+                    const script = atob(this.getAttribute('data-script'));
+                    
+                    if (!state.audioPlays[qId]) state.audioPlays[qId] = 0;
+                    
+                    if (state.audioPlays[qId] < 2) {
+                        state.audioPlays[qId]++;
+                        const playsLeft = 2 - state.audioPlays[qId];
+                        
+                        // Disable buttons globally while speaking
+                        document.querySelectorAll('.audio-play-btn').forEach(b => b.disabled = true);
+                        
+                        const utterance = new SpeechSynthesisUtterance(script);
+                        utterance.lang = 'en-US';
+                        utterance.rate = 0.9; // Slightly slower for comprehension
+                        
+                        utterance.onend = () => {
+                            document.querySelectorAll('.audio-play-btn').forEach(b => {
+                                const id = b.getAttribute('data-qid');
+                                const left = 2 - (state.audioPlays[id] || 0);
+                                if(left > 0) b.disabled = false;
+                            });
+                            const counter = document.querySelector(`.play-counter-${qId}`);
+                            counter.innerText = `${playsLeft} plays left`;
+                            if(playsLeft === 0) {
+                                counter.classList.remove('text-emerald-600');
+                                counter.classList.add('text-red-500');
+                                this.disabled = true;
+                            }
+                        };
+                        
+                        window.speechSynthesis.speak(utterance);
+                    }
+                });
+            });
+
+            // MediaRecorder Logic for Speaking
+            let mediaRecorder;
+            let audioChunks = [];
+            
+            document.querySelectorAll('.record-btn').forEach(btn => {
+                btn.addEventListener('mousedown', async function(e) {
+                    if(e.button !== 0) return; // Only left click
+                    const qId = this.getAttribute('data-qid');
+                    const btnText = this.querySelector('.btn-text');
+                    
+                    try {
+                        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                        mediaRecorder = new MediaRecorder(stream);
+                        audioChunks = [];
+                        
+                        mediaRecorder.ondataavailable = e => { if(e.data.size > 0) audioChunks.push(e.data); };
+                        
+                        mediaRecorder.onstop = () => {
+                            const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                            const audioUrl = URL.createObjectURL(audioBlob);
+                            state.recordings[qId] = audioUrl;
+                            state.answers[qId] = "[Audio Recorded]"; // Mark as answered
+                            
+                            const container = document.getElementById(`playback-${qId}`);
+                            container.classList.remove('hidden');
+                            container.querySelector('audio').src = audioUrl;
+                            
+                            // Stop tracks to release mic
+                            stream.getTracks().forEach(track => track.stop());
+                        };
+                        
+                        mediaRecorder.start();
+                        this.classList.add('pulse-recording', 'bg-red-600');
+                        this.classList.remove('bg-slate-800', 'hover:bg-slate-700');
+                        btnText.innerText = "Recording... Release to stop";
+                    } catch (err) {
+                        console.error("Mic access denied", err);
+                        // Provide a fallback visual cue but no alert
+                        btnText.innerText = "Mic Permission Denied";
+                        this.classList.add('bg-slate-300', 'text-slate-500');
+                        this.disabled = true;
+                    }
+                });
+
+                const stopRecording = function() {
+                    if (mediaRecorder && mediaRecorder.state === 'recording') {
+                        mediaRecorder.stop();
+                        this.classList.remove('pulse-recording', 'bg-red-600');
+                        this.classList.add('bg-slate-800', 'hover:bg-slate-700');
+                        this.querySelector('.btn-text').innerText = "Hold to Record Answer";
+                    }
+                };
+
+                btn.addEventListener('mouseup', stopRecording);
+                btn.addEventListener('mouseleave', stopRecording); // Stop if cursor leaves button
+            });
+        }
+
+        window.saveAnswer = function(qId, value, radioEl = null) {
+            state.answers[qId] = value;
+            if (radioEl) {
+                // Remove highlight from siblings
+                const group = document.getElementsByName(`q_${qId}`);
+                group.forEach(el => {
+                    el.closest('label').classList.remove('bg-blue-50', 'border-blue-300');
+                });
+                radioEl.closest('label').classList.add('bg-blue-50', 'border-blue-300');
+            }
+        };
+
+        // Anti-Plagiarism Checker (Rule 7)
+        function isPlagiarized(userText, exampleText) {
+            if(!userText || userText.trim().length < 10) return false; // Too short to be plagiarized, will fail length check anyway
+            
+            const cleanUser = userText.toLowerCase().replace(/[^\w\s]/gi, '');
+            const cleanEx = exampleText.toLowerCase().replace(/[^\w\s]/gi, '');
+            
+            const userWords = cleanUser.split(/\s+/).filter(w => w.length > 2); // ignore small words
+            const exWords = cleanEx.split(/\s+/).filter(w => w.length > 2);
+            
+            if(userWords.length === 0) return false;
+
+            let matchCount = 0;
+            userWords.forEach(w => { if(exWords.includes(w)) matchCount++; });
+            
+            const similarity = matchCount / userWords.length;
+            // If more than 65% of the meaningful words typed by the user match the example exactly, flag it.
+            return similarity > 0.65;
+        }
+
+        function updateNavigation() {
+            btnPrev.disabled = state.currentCategoryIndex === 0;
+            if (state.currentCategoryIndex === examData.length - 1) {
+                btnNext.innerText = 'Submit Assessment';
+                btnNext.classList.replace('bg-blue-600', 'bg-emerald-600');
+                btnNext.classList.replace('hover:bg-blue-700', 'hover:bg-emerald-700');
+            } else {
+                btnNext.innerText = 'Next Section';
+                btnNext.classList.replace('bg-emerald-600', 'bg-blue-600');
+                btnNext.classList.replace('hover:bg-emerald-700', 'hover:bg-blue-700');
+            }
+        }
+
+        btnPrev.addEventListener('click', () => {
+            window.speechSynthesis.cancel(); // Stop any playing audio
+            if (state.currentCategoryIndex > 0) {
+                state.currentCategoryIndex--;
+                renderExamCategory();
+            }
+        });
+
+        btnNext.addEventListener('click', () => {
+            window.speechSynthesis.cancel();
+            if (state.currentCategoryIndex < examData.length - 1) {
+                state.currentCategoryIndex++;
+                renderExamCategory();
+            } else {
+                calculateResults();
+            }
+        });
+
+        function calculateResults() {
+            let totalScore = 0;
+            let resultsLog = [];
+
+            examData.forEach(cat => {
+                const qs = cat.id === 'reading' ? cat.groups.flatMap(g => g.questions) : cat.questions;
+                
+                qs.forEach(q => {
+                    let score = 0;
+                    let isPlagiarizedFlag = false;
+                    const userAnswer = state.answers[q.id] || '[No Answer]';
+
+                    if (q.type === 'mcq' || q.type === 'audio-mcq') {
+                        if (userAnswer === q.answer) score = 1;
+                    } 
+                    else if (q.type === 'text') {
+                        if (userAnswer !== '[No Answer]' && userAnswer.trim().length > 15) {
+                            if (isPlagiarized(userAnswer, q.example)) {
+                                score = 0;
+                                isPlagiarizedFlag = true;
+                            } else {
+                                score = 1; // Simulated grading logic: effort > 15 chars = 1 point
+                            }
+                        }
+                    }
+                    else if (q.type === 'record') {
+                        if (userAnswer === '[Audio Recorded]') score = 1; // Simulation: Attempted speaking
+                    }
+
+                    totalScore += score;
+                    resultsLog.push({ id: q.id, text: q.text, user: userAnswer, score: score, plagiarized: isPlagiarizedFlag, book: q.book });
+                });
+            });
+
+            // Find placement based on rubric
+            let placement = rubric[0];
+            for (let r of rubric) {
+                if (totalScore <= r.max) {
+                    placement = r;
+                    break;
+                }
+            }
+
+            renderResultsView(totalScore, placement, resultsLog);
+        }
+
+        function renderResultsView(score, placement, log) {
+            navFooter.classList.add('hidden');
+            progressContainer.classList.add('hidden');
+            state.currentView = 'results';
+
+            let html = `
+                <div class="max-w-3xl mx-auto pb-10">
+                    <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-8 text-center mb-8 relative overflow-hidden">
+                        <div class="absolute top-0 left-0 w-full h-2 bg-emerald-500"></div>
+                        <h2 class="text-3xl font-bold text-slate-800 mb-2">Assessment Complete!</h2>
+                        <p class="text-slate-600 mb-6">Thank you, <strong>${state.studentName}</strong> (${state.studentAge} years old).</p>
+                        
+                        <div class="inline-block bg-white px-6 py-4 rounded-xl shadow-sm border border-emerald-100 mb-6">
+                            <p class="text-sm text-slate-500 uppercase tracking-widest font-semibold mb-1">Suggested Placement</p>
+                            <p class="text-2xl font-bold text-emerald-700">${placement.level}</p>
+                            <p class="text-sm text-slate-400 mt-1">Score: ${score} / 60</p>
+                        </div>
+
+                        <div class="bg-white/60 p-5 rounded-lg text-left text-sm text-slate-700 leading-relaxed border border-emerald-100">
+                            <strong>Justificación Pedagógica:</strong> ${placement.justification}
+                        </div>
+                        
+                        <div class="mt-8 bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-lg flex items-center justify-center text-sm font-medium shadow-sm">
+                            <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                            IMPORTANT: Please take a screenshot of this entire page to save your results and justification.
+                        </div>
+                    </div>
+
+                    <h3 class="text-xl font-bold text-slate-800 mb-4 border-b pb-2">Response Log Summary</h3>
+                    <div class="space-y-4">
+            `;
+
+            log.forEach(item => {
+                let statusBadge = item.score > 0 
+                    ? `<span class="bg-emerald-100 text-emerald-700 text-xs px-2 py-1 rounded font-bold">1 pt</span>`
+                    : `<span class="bg-red-100 text-red-700 text-xs px-2 py-1 rounded font-bold">0 pt</span>`;
+                
+                let warning = item.plagiarized 
+                    ? `<span class="block mt-1 text-xs text-red-600 font-medium">⚠️ Zero points: Plagiarism detected (copied from example).</span>`
+                    : '';
+
+                html += `
+                    <div class="bg-white p-4 rounded-lg border border-slate-200 shadow-sm">
+                        <div class="flex justify-between items-start mb-2">
+                            <p class="text-sm font-medium text-slate-800 mr-4"><span class="text-slate-400 mr-1">Q${item.id}.</span> ${item.text}</p>
+                            ${statusBadge}
+                        </div>
+                        <div class="bg-slate-50 p-2 rounded text-sm text-slate-600 border border-slate-100">
+                            <em>Your Answer:</em> ${item.user}
+                            ${warning}
+                        </div>
+                    </div>
+                `;
+            });
+
+            html += `</div></div>`;
+            contentArea.innerHTML = html;
+            contentArea.scrollTo(0,0);
+        }
+
+        // Initialize App
+        renderWelcomeView();
+
+    </script>
+</body>
+</html>
